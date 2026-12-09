@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spend Tracker</title>
+<meta name="theme-color" content="#1d4ed8">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root{--brand:#1d4ed8;--brand2:#0891b2;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--bg:#ffffff;--card:#f8fafc;--bad:#b91c1c}
+  @media (prefers-color-scheme: dark){:root{--ink:#e2e8f0;--muted:#94a3b8;--line:#334155;--bg:#0b1220;--card:#111a2e;--bad:#f87171}}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #app{position:fixed;inset:0;width:100%;height:100%;border:0;display:none;background:var(--bg)}
+  .screen{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;text-align:center}
+  .logo{width:96px;height:96px;border-radius:24px;box-shadow:0 6px 18px rgba(29,78,216,.25)}
+  h1{font-size:22px;margin:16px 0 4px}
+  .muted{color:var(--muted);font-size:14px;line-height:1.5;margin:0}
+  .card{width:100%;max-width:420px;margin-top:22px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+  label{font-size:13px;font-weight:600;display:block;margin-bottom:6px}
+  input[type=url]{width:100%;font-size:15px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  .opt{display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:var(--muted)}
+  .opt input{margin-top:2px}
+  button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:12px;font-size:15px;font-weight:700;color:#fff;background:linear-gradient(120deg,var(--brand),var(--brand2))}
+  button.ghost{background:transparent;color:var(--brand);border:1px solid var(--line);font-weight:600}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px}
+  .note{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.5}
+  .spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brand);animation:s 1s linear infinite;margin-top:22px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<!-- Layar memuat -->
+<div class="screen" id="loading">
+  <img class="logo" src="icons/icon-192.png" alt="">
+  <h1>Spend Tracker</h1>
+  <p class="muted" id="loadMsg">Memuat…</p>
+  <div class="spin"></div>
+  <button class="ghost hidden" id="slowBtn" type="button">Buka lewat cara alternatif</button>
+</div>
+
+<!-- Layar pengaturan (pertama kali / ganti URL) -->
+<div class="screen hidden" id="setup">
+  <img class="logo" src="icons/icon-192.png" alt="">
+  <h1>Spend Tracker</h1>
+  <p class="muted">Sambungkan aplikasi ini ke webapp Spend Tracker Anda.</p>
+  <form class="card" id="form" novalidate>
+    <label for="url">URL webapp (berakhiran <b>/exec</b>)</label>
+    <input type="url" id="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <div class="err" id="err"></div>
+    <div class="opt"><input type="checkbox" id="direct"><label for="direct" style="font-weight:400;margin:0">Mode alternatif: buka webapp langsung (pakai bila login Google gagal di mode biasa)</label></div>
+    <button type="submit">Simpan &amp; buka</button>
+    <p class="note">Sebelumnya pastikan Chrome di HP ini sudah login dengan akun Google yang terdaftar di Spend Tracker.</p>
+    <p class="note">🔒 URL hanya disimpan di HP ini, tidak dikirim ke mana pun selain Google. Untuk mengganti nanti: tekan lama ikon aplikasi › <b>Ganti URL webapp</b>.</p>
+  </form>
+</div>
+
+<!-- Tidak ada internet -->
+<div class="screen hidden" id="offline">
+  <img class="logo" src="icons/icon-192.png" alt="">
+  <h1>Tidak ada koneksi</h1>
+  <p class="muted">Spend Tracker membutuhkan internet karena data tersimpan di Google Sheet.</p>
+  <button type="button" onclick="location.reload()" style="max-width:420px">Coba lagi</button>
+</div>
+
+<iframe id="app" title="Spend Tracker" allow="camera; microphone; clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
+
+<script>
+(function(){
+  var KEY_URL = 'st-exec-url', KEY_DIRECT = 'st-direct';
+  var RE = /^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[A-Za-z0-9_-]{20,}\/(exec|dev)(\?.*)?$/;
+  var $ = function(id){ return document.getElementById(id); };
+  function get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
+  function set(k, v){ try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch(e){ return false; } }
+  function show(id){ ['loading','setup','offline'].forEach(function(x){ $(x).classList.toggle('hidden', x !== id); }); }
+
+  function openSetup(){
+    $('app').style.display = 'none'; $('app').removeAttribute('src');
+    $('url').value = get(KEY_URL); $('direct').checked = get(KEY_DIRECT) === '1';
+    show('setup'); setTimeout(function(){ $('url').focus(); }, 50);
+  }
+
+  function openApp(){
+    var url = get(KEY_URL);
+    if (!url) return openSetup();
+    if (!navigator.onLine) return show('offline');
+    if (get(KEY_DIRECT) === '1') { show('loading'); location.replace(url); return; }
+    show('loading');
+    var f = $('app'), done = false;
+    f.onload = function(){ done = true; f.style.display = 'block'; show(null); };
+    f.src = url;
+    // Bila lama tidak termuat, tawarkan cara alternatif
+    setTimeout(function(){ if (!done){ $('loadMsg').textContent = 'Masih memuat… periksa koneksi Anda.'; $('slowBtn').classList.remove('hidden'); } }, 12000);
+  }
+
+  $('slowBtn').onclick = function(){ var u = get(KEY_URL); if (u) location.replace(u); };
+
+  $('form').onsubmit = function(e){
+    e.preventDefault();
+    var u = $('url').value.trim();
+    if (!RE.test(u)) { $('err').textContent = 'URL tidak dikenali. Salin "Web app URL" dari Apps Script › Deploy › Kelola deployment (berakhiran /exec).'; return; }
+    $('err').textContent = '';
+    if (!set(KEY_URL, u)) { $('err').textContent = 'Browser menolak menyimpan pengaturan. Matikan mode penyamaran lalu coba lagi.'; return; }
+    set(KEY_DIRECT, $('direct').checked ? '1' : '');
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    openApp();
+  };
+
+  window.addEventListener('offline', function(){ if ($('app').style.display !== 'block') show('offline'); });
+  window.addEventListener('hashchange', function(){ if (location.hash === '#setup') openSetup(); });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+
+  if (location.hash === '#setup') openSetup(); else openApp();
+})();
+</script>
+</body>
+</html>
